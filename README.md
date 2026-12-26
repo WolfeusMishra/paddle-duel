@@ -1,10 +1,12 @@
 # Paddle Duel
 
+[Play in your browser](https://wolfeusmishra.github.io/paddle-duel/) · [Free use and proprietary license](LICENSE)
+
 A standalone arcade game by **Wolfeus LakeHouse**. Play solo against the computer or share a device with a friend. First to seven points wins.
 
 ## Play offline
 
-Download [index.html](index.html) and open it in a browser. The file contains the entire game and needs no internet connection. To play online, serve the file from a web server.
+Download [index.html](index.html) and open it in a browser. The file contains the entire game and needs no internet connection.
 
 ## Controls
 
