@@ -1,0 +1,360 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0d21">
+<meta name="author" content="Wolfeus LakeHouse">
+<title>Paddle Duel Wide | Wolfeus LakeHouse</title>
+<style>
+* { box-sizing: border-box }
+body {
+  margin: 0;
+  height: 100vh;
+  height: 100dvh;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  background: radial-gradient(ellipse, #222450, #070818 75%);
+  color: #e6efff;
+  font: bold 14px monospace;
+  user-select: none;
+  -webkit-user-select: none;
+}
+main {
+  width: min(100vw, 177.778vh, 1200px);
+  width: min(100vw, 177.778dvh, 1200px);
+  aspect-ratio: 16/9;
+  container-type: inline-size;
+  position: relative;
+  touch-action: none;
+  box-shadow: 0 0 0 1px #403e6d, 0 15px 80px #0009;
+}
+canvas { display: block; width: 100%; height: 100%; image-rendering: pixelated }
+button {
+  font: inherit;
+  color: #0d1026;
+  background: #54f8ee;
+  border: 0;
+  border-radius: 4px;
+  cursor: pointer;
+  padding: 2.4% 0;
+  font-size: clamp(14px,2cqw,22px);
+  width: 22%;
+  margin: 0 1%;
+  box-shadow: 0 .75cqw #1783a1;
+  touch-action: manipulation;
+}
+button:hover, button:focus-visible { outline: 2px solid white; outline-offset: 3px }
+#two, #exit { background: #ff659f; box-shadow: 0 .75cqw #aa326f }
+#pause {
+  position: absolute;
+  top: 3%;
+  right: 2%;
+  width: 7%;
+  height: 10%;
+  margin: 0;
+  padding: 0;
+  background: #242346;
+  border: 1px solid #6d6a91;
+  color: #fff;
+  box-shadow: none;
+}
+section { position: absolute; top: 63%; width: 100%; text-align: center }
+#hint { margin-top: 5%; font-size: 2.5cqw; letter-spacing: .04em }
+footer { position: absolute; bottom: 4%; width: 100%; text-align: center; font-size: 2.2cqw; color: #a4a9d2; letter-spacing: .1em }
+@media (orientation:portrait) {
+  main { width: min(100vw, 100vh, 640px); width: min(100vw, 100dvh, 640px); aspect-ratio: 1 }
+  #pause { width: 10%; height: 10%; font-size: 4.5cqw }
+  button { width: 41%; font-size: 4cqw; padding: 3.5% 0 }
+  #hint { font-size: 3cqw }
+  footer { font-size: 2.8cqw }
+}
+footer a { color: #edf3ff; display: inline-block; padding: .65em .35em; margin: -.65em -.35em; text-underline-offset: .22em; touch-action: manipulation }
+footer a:hover, footer a:focus-visible { color: #ffda61 }
+</style>
+</head>
+<body>
+<main>
+  <canvas width="960" height="540" aria-label="Paddle Duel. First to seven wins. Move the left paddle with W and S, the right paddle with up and down, or drag on either side."></canvas>
+  <button id="pause" aria-label="Pause" hidden>Ⅱ</button>
+  <section id="menu">
+    <button id="one">SOLO</button>
+    <button id="two">2 PLAYERS</button>
+    <button id="again" hidden>RESUME</button>
+    <button id="exit" hidden>MENU</button>
+    <div id="hint">W / S · ↑ / ↓ · DRAG TO MOVE</div>
+  </section>
+  <footer><a href="https://wolfeusmishra.github.io/apps/#games">← ALL GAMES</a> · WOLFEUS LAKEHOUSE</footer>
+</main>
+<script type="module">
+const canvas = document.querySelector('canvas')
+const ctx = canvas.getContext('2d')
+const pauseButton = document.querySelector('#pause')
+const menu = document.querySelector('#menu')
+const one = document.querySelector('#one')
+const two = document.querySelector('#two')
+const again = document.querySelector('#again')
+const exit = document.querySelector('#exit')
+const footer = document.querySelector('footer')
+const hint = document.querySelector('#hint')
+const portrait = matchMedia('(orientation:portrait)')
+const cyan = '#54f8ee', pink = '#ff659f', white = '#fff9e7', dim = '#a4a9d2'
+const colors = [cyan,pink]
+const topEdge = 84, bottomEdge = 492, half = 45, radius = 7
+const center = (topEdge+bottomEdge)/2
+const clamp = (x,min,max)=>Math.min(max,Math.max(min,x))
+const keys = new Set()
+const touches = new Map()
+let width = 960, mode = 'title', solo = true, score, paddles, ball, serve, hits, delay, target
+let clock = 0, winner = 0, rally = 0, longest = 0
+const recordKey = 'paddle-duel.longest'
+try { longest = Number(localStorage.getItem(recordKey)) || 0 } catch {}
+function resize() {
+  const previous = width
+  width = 960
+  canvas.width = width
+  canvas.height = 540
+  if (ball) ball.x = ball.x*width/previous
+  if (mode==='play') pause()
+}
+portrait.addEventListener('change',resize)
+resize()
+function setMode(next) {
+  mode = next
+  keys.clear()
+  touches.clear()
+  menu.hidden = footer.hidden = next==='play'
+  pauseButton.hidden = next!=='play'
+  one.hidden = two.hidden = next!=='title'
+  exit.hidden = again.hidden = next==='title'
+  again.textContent = next==='paused' ? 'RESUME' : 'REMATCH'
+  hint.textContent = next==='title' ? 'W / S · ↑ / ↓ · DRAG TO MOVE' : 'FIRST TO 7 · P TO PAUSE'
+}
+function resetPoint(direction) {
+  paddles = [center,center]
+  ball = {x:width/2,y:center,vx:direction*340,vy:(Math.random()-.5)*285}
+  serve = 1
+  hits = 0
+  delay = .16
+  target = center
+}
+function start(isSolo) {
+  solo = isSolo
+  score = [0,0]
+  rally = 0
+  resetPoint(Math.random()<.5 ? 1 : -1)
+  setMode('play')
+}
+function pause() {
+  if (mode==='play') setMode('paused')
+}
+one.onclick = ()=>start(true)
+two.onclick = ()=>start(false)
+exit.onclick = ()=>setMode('title')
+again.onclick = ()=>mode==='paused' ? setMode('play') : start(solo)
+pauseButton.onclick = pause
+window.addEventListener('blur',pause)
+document.addEventListener('visibilitychange',()=>{ if (document.hidden) pause() })
+window.addEventListener('keydown',event=>{
+  if (event.ctrlKey || event.metaKey || event.altKey) return
+  // Let the browser activate the focused control instead of the game shortcut.
+  if ((event.key === 'Enter' || event.key === ' ') && event.target.matches?.('button, a')) {
+    if (event.repeat) event.preventDefault()
+    return
+  }
+  const key = event.key.toLowerCase()
+  if (!['w','s','arrowup','arrowdown','p','escape','enter',' '].includes(key)) return
+  event.preventDefault()
+  if (event.repeat) return
+  if (key==='escape' || key==='p') {
+    if (mode==='paused') setMode('play')
+    else pause()
+  } else if (key==='enter' || key===' ') {
+    if (mode==='title') start(true)
+    else if (mode!=='play') again.onclick()
+  } else keys.add(key)
+})
+window.addEventListener('keyup',event=>keys.delete(event.key.toLowerCase()))
+function move(side,y) {
+  paddles[side] = clamp(y,topEdge+half,bottomEdge-half)
+}
+canvas.onpointerdown = event=>{
+  if (mode!=='play') return
+  const box = canvas.getBoundingClientRect()
+  const side = solo || event.clientX<box.left+box.width/2 ? 0 : 1
+  if ([...touches.values()].includes(side)) return
+  touches.set(event.pointerId,side)
+  canvas.setPointerCapture(event.pointerId)
+  canvas.onpointermove(event)
+}
+canvas.onpointermove = event=>{
+  if (!touches.has(event.pointerId)) return
+  const box = canvas.getBoundingClientRect()
+  move(touches.get(event.pointerId),(event.clientY-box.top)*540/box.height)
+}
+canvas.onlostpointercapture = event=>touches.delete(event.pointerId)
+function computer(dt) {
+  delay -= dt
+  if (delay<=0) {
+    target = ball.vx>0 ? ball.y : center
+    delay = .13
+  }
+  const step = dt*(250+Math.min(70,hits*5))
+  move(1,paddles[1]+clamp(target-paddles[1],-step,step))
+}
+function point(side) {
+  score[side]++
+  if (score[side]===7) {
+    winner = side
+    setMode('won')
+  } else resetPoint(side===0 ? 1 : -1)
+}
+function returnBall(side) {
+  const offset = clamp((ball.y-paddles[side])/half,-1,1)
+  const angle = offset*1.05
+  hits++
+  rally = Math.max(rally,hits)
+  if (rally>longest) {
+    longest = rally
+    try { localStorage.setItem(recordKey,String(longest)) } catch {}
+  }
+  const speed = Math.min(720,350+hits*22)
+  ball.vx = (side===0 ? 1 : -1)*speed*Math.cos(angle)
+  ball.vy = speed*Math.sin(angle)
+}
+function update(dt) {
+  const up = keys.has('w') || (solo && keys.has('arrowup'))
+  const down = keys.has('s') || (solo && keys.has('arrowdown'))
+  move(0,paddles[0]+(Number(down)-Number(up))*430*dt)
+  if (solo) computer(dt)
+  else move(1,paddles[1]+(Number(keys.has('arrowdown'))-Number(keys.has('arrowup')))*430*dt)
+  if (serve>0) {
+    serve -= dt
+    return
+  }
+  const previous = ball.x
+  ball.x += ball.vx*dt
+  ball.y += ball.vy*dt
+  if (ball.y<topEdge+radius || ball.y>bottomEdge-radius) {
+    ball.y = clamp(ball.y,topEdge+radius,bottomEdge-radius)
+    ball.vy *= -1
+  }
+  const side = ball.vx<0 ? 0 : 1
+  const face = side===0 ? 47+radius : width-47-radius
+  const crossed = side===0 ? previous>=face && ball.x<=face : previous<=face && ball.x>=face
+  if (crossed && Math.abs(ball.y-paddles[side])<=half+radius) {
+    ball.x = face
+    returnBall(side)
+  }
+  if (ball.x<-radius) point(1)
+  else if (ball.x>width+radius) point(0)
+}
+function rect(x,y,w,h,color) {
+  ctx.fillStyle = color
+  ctx.fillRect(Math.round(x),Math.round(y),w,h)
+}
+function text(value,x,y,size,color=white,align='center') {
+  ctx.fillStyle = color
+  ctx.font = 'bold '+size+'px monospace'
+  ctx.textAlign = align
+  ctx.fillText(value,x,y)
+}
+const letters = {
+  P:[30,17,17,30,16,16,16], A:[14,17,17,31,17,17,17], D:[30,17,17,17,17,17,30],
+  L:[16,16,16,16,16,16,31], E:[31,16,16,30,16,16,31], U:[17,17,17,17,17,17,14]
+}
+function word(value,y,color,scale) {
+  const left = (width-(value.length*6-1)*scale)/2
+  for (const depth of [6,3,0]) {
+    for (let i=0;i<value.length;i++) {
+      for (let row=0;row<7;row++) {
+        const fill = depth===6 ? '#30235c' : depth===3 ? '#6453ac' : row<2 ? white : color
+        for (let col=0;col<5;col++) {
+          if (letters[value[i]][row] & (16>>col)) {
+            rect(left+(i*6+col)*scale+6-row,y+row*scale+depth,scale,scale,fill)
+          }
+        }
+      }
+    }
+  }
+}
+function paddle(side,y) {
+  const x = side===0 ? 31 : width-47
+  ctx.shadowColor = colors[side]
+  ctx.shadowBlur = 10
+  rect(x,y-half,16,half*2,colors[side])
+  ctx.shadowBlur = 0
+  rect(x+4,y-half+4,8,half*2-8,white)
+}
+function orb(x,y) {
+  ctx.shadowColor = white
+  ctx.shadowBlur = 9
+  rect(x-7,y-7,14,14,white)
+  ctx.shadowBlur = 0
+}
+function title() {
+  const scale = 15
+  text('FIRST TO 7',width/2,45,19,dim)
+  word('PADDLE',77,cyan,scale)
+  word('DUEL',180,pink,scale)
+  const travel = Math.sin(clock*2)
+  const x = width/2+travel*(width/2-39)
+  const y = 315+travel*9
+  paddle(0,282)
+  paddle(1,289)
+  const direction = Math.cos(clock*2)>0 ? 1 : -1
+  for (let i=1;i<=7;i++) {
+    rect(x-direction*i*6-3,y-3,6,6,direction>0 ? '#4ababe' : '#dd498f')
+  }
+  orb(x,y)
+}
+function court() {
+  const mid = width/2
+  text('P1',mid-140,48,19,cyan)
+  text(solo ? 'CPU' : 'P2',mid+140,48,19,pink)
+  text(score[0],mid-60,58,45,cyan)
+  text(score[1],mid+60,58,45,pink)
+  rect(0,topEdge-2,width,2,'#524976')
+  rect(0,bottomEdge,width,2,'#524976')
+  for (let y=topEdge+6;y<bottomEdge-5;y+=16) rect(mid-1,y,2,8,'#494474')
+  paddle(0,paddles[0])
+  paddle(1,paddles[1])
+  if (serve>0) text('READY',mid,center-45,21,dim)
+  orb(ball.x,ball.y)
+  text('W / S',16,523,18,cyan,'left')
+  text('RALLY '+hits,mid,523,18,dim)
+  text(solo ? 'CPU' : '↑ / ↓',width-16,523,18,pink,'right')
+}
+function render() {
+  rect(0,0,width,540,'#0b0d21')
+  for (let y=0;y<540;y+=36) rect(0,y,width,1,'#141632')
+  for (let x=width/2%36;x<width;x+=36) rect(x,0,1,540,'#141632')
+  if (mode==='title') title()
+  else if (mode==='play') court()
+  else {
+    const name = winner===0 ? 'P1' : solo ? 'CPU' : 'P2'
+    text(mode==='paused' ? 'PAUSED' : name+' WINS',width/2,102,45,mode==='paused' ? white : colors[winner])
+    text(score[0],width/2-83,198,69,cyan)
+    text(score[1],width/2+83,198,69,pink)
+    text('–',width/2,192,39,dim)
+    text('LONGEST RALLY  '+longest,width/2,278,21,dim)
+  }
+}
+let last = performance.now()
+function frame(now) {
+  let dt = clamp((now-last)/1000,0,.1)
+  last = now
+  if (mode==='title') clock += dt
+  while (dt>0 && mode==='play') {
+    const step = Math.min(dt,1/240)
+    update(step)
+    dt -= step
+  }
+  render()
+  requestAnimationFrame(frame)
+}
+requestAnimationFrame(frame)
+</script>
+</body>
+</html>
